@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { useLocation } from "wouter";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -6,6 +8,10 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Brain, Plus, Trash2, GripVertical } from "lucide-react";
 import { ThemeToggle } from "./ThemeToggle";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import { InsertQuiz, InsertQuestion } from "@shared/schema";
+import { useAuth } from "@/hooks/use-auth";
 
 interface Question {
   id: number;
@@ -16,11 +22,16 @@ interface Question {
 }
 
 export function QuizCreator() {
+  const { user } = useAuth();
+  const [, setLocation] = useLocation();
+  const { toast } = useToast();
+
   const [quizData, setQuizData] = useState({
     title: "",
     category: "Math",
     difficulty: "Easy",
-    timeLimit: 30
+    timePerQuestion: 30,
+    status: "draft"
   });
 
   const [questions, setQuestions] = useState<Question[]>([
@@ -32,6 +43,54 @@ export function QuizCreator() {
       explanation: ""
     }
   ]);
+
+  const createQuizMutation = useMutation({
+    mutationFn: async () => {
+      if (!user) throw new Error("User not authenticated");
+      
+      const quizPayload: InsertQuiz = {
+        title: quizData.title,
+        category: quizData.category,
+        difficulty: quizData.difficulty,
+        timePerQuestion: quizData.timePerQuestion,
+        creatorId: user.id,
+        status: quizData.status
+      };
+
+      const quizRes = await apiRequest("POST", "/api/quizzes", quizPayload);
+      const quiz = await quizRes.json();
+
+      for (let i = 0; i < questions.length; i++) {
+        const q = questions[i];
+        const questionPayload: InsertQuestion = {
+          quizId: quiz.id,
+          text: q.text,
+          options: q.options,
+          correctAnswer: q.correctAnswer,
+          explanation: q.explanation,
+          order: i
+        };
+        await apiRequest("POST", `/api/quizzes/${quiz.id}/questions`, questionPayload);
+      }
+
+      return quiz;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/quizzes"] });
+      toast({
+        title: "Success",
+        description: "Quiz created successfully",
+      });
+      setLocation("/admin");
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Error",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
 
   const addQuestion = () => {
     setQuestions([
@@ -68,7 +127,26 @@ export function QuizCreator() {
   };
 
   const handleSave = () => {
-    console.log("Saving quiz:", { quizData, questions });
+    if (!quizData.title.trim()) {
+      toast({
+        title: "Validation Error",
+        description: "Please enter a quiz title",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    const hasEmptyQuestions = questions.some(q => !q.text.trim() || q.options.some(o => !o.trim()));
+    if (hasEmptyQuestions) {
+      toast({
+        title: "Validation Error",
+        description: "Please fill in all question texts and options",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    createQuizMutation.mutate();
   };
 
   return (
@@ -81,8 +159,10 @@ export function QuizCreator() {
           </div>
           <div className="flex items-center gap-4">
             <ThemeToggle />
-            <Button variant="ghost" data-testid="button-cancel">Cancel</Button>
-            <Button onClick={handleSave} data-testid="button-save">Save Quiz</Button>
+            <Button variant="ghost" onClick={() => setLocation("/admin")} data-testid="button-cancel">Cancel</Button>
+            <Button onClick={handleSave} disabled={createQuizMutation.isPending} data-testid="button-save">
+              {createQuizMutation.isPending ? "Saving..." : "Save Quiz"}
+            </Button>
           </div>
         </div>
       </header>
@@ -142,8 +222,8 @@ export function QuizCreator() {
                 <Input
                   id="timeLimit"
                   type="number"
-                  value={quizData.timeLimit}
-                  onChange={(e) => setQuizData({ ...quizData, timeLimit: parseInt(e.target.value) })}
+                  value={quizData.timePerQuestion}
+                  onChange={(e) => setQuizData({ ...quizData, timePerQuestion: parseInt(e.target.value) })}
                   data-testid="input-time-limit"
                 />
               </div>

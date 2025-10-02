@@ -1,17 +1,20 @@
 import { useState } from "react";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Brain } from "lucide-react";
 import { ThemeToggle } from "./ThemeToggle";
+import { useAuth } from "@/hooks/use-auth";
 
 interface AuthPageProps {
   type: "login" | "signup";
 }
 
 export function AuthPage({ type }: AuthPageProps) {
+  const [, setLocation] = useLocation();
+  const { loginMutation, registerMutation } = useAuth();
   const [formData, setFormData] = useState({
     name: "",
     email: "",
@@ -19,10 +22,36 @@ export function AuthPage({ type }: AuthPageProps) {
     role: "student"
   });
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    console.log(`${type} submitted:`, formData);
+    
+    if (type === "login") {
+      loginMutation.mutate(
+        { email: formData.email, password: formData.password },
+        {
+          onSuccess: (user) => {
+            if (user.role === "educator") {
+              setLocation("/admin");
+            } else {
+              setLocation("/dashboard");
+            }
+          }
+        }
+      );
+    } else {
+      registerMutation.mutate(formData, {
+        onSuccess: (user) => {
+          if (user.role === "educator") {
+            setLocation("/admin");
+          } else {
+            setLocation("/dashboard");
+          }
+        }
+      });
+    }
   };
+
+  const isLoading = loginMutation.isPending || registerMutation.isPending;
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
@@ -61,6 +90,7 @@ export function AuthPage({ type }: AuthPageProps) {
                     placeholder="John Doe"
                     value={formData.name}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                    required
                     data-testid="input-name"
                   />
                 </div>
@@ -74,6 +104,7 @@ export function AuthPage({ type }: AuthPageProps) {
                   placeholder="you@example.com"
                   value={formData.email}
                   onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                  required
                   data-testid="input-email"
                 />
               </div>
@@ -86,6 +117,7 @@ export function AuthPage({ type }: AuthPageProps) {
                   placeholder="••••••••"
                   value={formData.password}
                   onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                  required
                   data-testid="input-password"
                 />
               </div>
@@ -106,8 +138,8 @@ export function AuthPage({ type }: AuthPageProps) {
                 </div>
               )}
 
-              <Button type="submit" className="w-full" data-testid="button-submit">
-                {type === "login" ? "Sign In" : "Create Account"}
+              <Button type="submit" className="w-full" disabled={isLoading} data-testid="button-submit">
+                {isLoading ? "Please wait..." : type === "login" ? "Sign In" : "Create Account"}
               </Button>
 
               <p className="text-center text-sm text-muted-foreground">

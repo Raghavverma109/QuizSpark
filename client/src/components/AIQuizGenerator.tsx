@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { useLocation } from "wouter";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -7,79 +9,130 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Brain, Sparkles, CheckCircle, Edit, Trash2 } from "lucide-react";
 import { ThemeToggle } from "./ThemeToggle";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
+import { InsertQuiz, InsertQuestion } from "@shared/schema";
+import { useAuth } from "@/hooks/use-auth";
 
-//todo: remove mock functionality
-const mockGeneratedQuestions = [
-  {
-    id: 1,
-    text: "What is the primary function of chlorophyll in photosynthesis?",
-    options: [
-      "To absorb water",
-      "To capture light energy",
-      "To release oxygen",
-      "To store glucose"
-    ],
-    correctAnswer: 1,
-    explanation: "Chlorophyll is the pigment that captures light energy, which is essential for photosynthesis."
-  },
-  {
-    id: 2,
-    text: "Which of the following is NOT a product of photosynthesis?",
-    options: [
-      "Glucose",
-      "Oxygen",
-      "Carbon dioxide",
-      "Water (as a byproduct in some stages)"
-    ],
-    correctAnswer: 2,
-    explanation: "Carbon dioxide is a reactant, not a product. Photosynthesis converts CO2 and water into glucose and oxygen."
-  },
-  {
-    id: 3,
-    text: "Where does photosynthesis primarily occur in plant cells?",
-    options: [
-      "Mitochondria",
-      "Nucleus",
-      "Chloroplasts",
-      "Cell membrane"
-    ],
-    correctAnswer: 2,
-    explanation: "Chloroplasts contain chlorophyll and are the site of photosynthesis."
-  }
-];
+interface GeneratedQuestion {
+  text: string;
+  options: string[];
+  correctAnswer: number;
+  explanation: string;
+}
 
 export function AIQuizGenerator() {
+  const { user } = useAuth();
+  const [, setLocation] = useLocation();
+  const { toast } = useToast();
+
   const [inputText, setInputText] = useState("");
   const [topic, setTopic] = useState("");
   const [numQuestions, setNumQuestions] = useState(5);
   const [difficulty, setDifficulty] = useState("Medium");
-  const [generating, setGenerating] = useState(false);
+  const [category, setCategory] = useState("Math");
+  const [quizTitle, setQuizTitle] = useState("");
   const [generated, setGenerated] = useState(false);
-  const [questions, setQuestions] = useState(mockGeneratedQuestions);
+  const [questions, setQuestions] = useState<GeneratedQuestion[]>([]);
+
+  const generateMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest("POST", "/api/generate-quiz", {
+        topic,
+        content: inputText,
+        numQuestions,
+        difficulty
+      });
+      return res.json();
+    },
+    onSuccess: (data: { questions: GeneratedQuestion[] }) => {
+      setQuestions(data.questions);
+      setGenerated(true);
+      setQuizTitle(topic || "AI Generated Quiz");
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Generation failed",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
+
+  const publishMutation = useMutation({
+    mutationFn: async () => {
+      if (!user) throw new Error("User not authenticated");
+
+      const quizPayload: InsertQuiz = {
+        title: quizTitle || topic || "AI Generated Quiz",
+        category,
+        difficulty,
+        timePerQuestion: 30,
+        creatorId: user.id,
+        status: "published"
+      };
+
+      const quizRes = await apiRequest("POST", "/api/quizzes", quizPayload);
+      const quiz = await quizRes.json();
+
+      for (let i = 0; i < questions.length; i++) {
+        const q = questions[i];
+        const questionPayload: InsertQuestion = {
+          quizId: quiz.id,
+          text: q.text,
+          options: q.options,
+          correctAnswer: q.correctAnswer,
+          explanation: q.explanation,
+          order: i
+        };
+        await apiRequest("POST", `/api/quizzes/${quiz.id}/questions`, questionPayload);
+      }
+
+      return quiz;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/quizzes"] });
+      toast({
+        title: "Success",
+        description: "Quiz published successfully",
+      });
+      setLocation("/admin");
+    },
+    onError: (error: Error) => {
+      toast({
+        title: "Error",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
 
   const handleGenerate = () => {
-    setGenerating(true);
-    setTimeout(() => {
-      setGenerating(false);
-      setGenerated(true);
-      console.log("Generated questions for:", { topic, inputText, numQuestions, difficulty });
-    }, 2000);
+    if (!topic && !inputText) {
+      toast({
+        title: "Validation Error",
+        description: "Please provide a topic or content to generate questions from",
+        variant: "destructive",
+      });
+      return;
+    }
+    generateMutation.mutate();
   };
 
-  const handleApprove = (id: number) => {
-    console.log("Approved question:", id);
-  };
-
-  const handleEdit = (id: number) => {
-    console.log("Edit question:", id);
-  };
-
-  const handleDelete = (id: number) => {
-    setQuestions(questions.filter(q => q.id !== id));
+  const handleDelete = (index: number) => {
+    setQuestions(questions.filter((_, i) => i !== index));
   };
 
   const handlePublish = () => {
-    console.log("Publishing quiz with questions:", questions);
+    if (questions.length === 0) {
+      toast({
+        title: "Validation Error",
+        description: "No questions to publish",
+        variant: "destructive",
+      });
+      return;
+    }
+    publishMutation.mutate();
   };
 
   return (
@@ -92,7 +145,7 @@ export function AIQuizGenerator() {
           </div>
           <div className="flex items-center gap-4">
             <ThemeToggle />
-            <Button variant="ghost" data-testid="button-back">Back to Dashboard</Button>
+            <Button variant="ghost" onClick={() => setLocation("/admin")} data-testid="button-back">Back to Dashboard</Button>
           </div>
         </div>
       </header>
@@ -163,13 +216,29 @@ export function AIQuizGenerator() {
                 </div>
               </div>
 
+              <div className="space-y-2">
+                <Label htmlFor="category">Category</Label>
+                <select
+                  id="category"
+                  className="w-full h-10 rounded-md border border-input bg-background px-3 py-2"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  data-testid="select-category"
+                >
+                  <option value="Math">Math</option>
+                  <option value="Science">Science</option>
+                  <option value="History">History</option>
+                  <option value="Language">Language</option>
+                </select>
+              </div>
+
               <Button
                 className="w-full"
                 onClick={handleGenerate}
-                disabled={generating || (!topic && !inputText)}
+                disabled={generateMutation.isPending || (!topic && !inputText)}
                 data-testid="button-generate"
               >
-                {generating ? (
+                {generateMutation.isPending ? (
                   <>
                     <Sparkles className="mr-2 h-4 w-4 animate-pulse" />
                     Generating Questions...
@@ -187,24 +256,36 @@ export function AIQuizGenerator() {
           <div className="space-y-6">
             <Card>
               <CardHeader>
-                <div className="flex items-center justify-between">
-                  <div>
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex-1">
                     <CardTitle>Generated Questions</CardTitle>
-                    <CardDescription>Review and edit questions before publishing</CardDescription>
+                    <CardDescription>Review questions before publishing</CardDescription>
                   </div>
-                  <Button onClick={handlePublish} data-testid="button-publish">
-                    Publish Quiz
+                  <div className="space-y-2">
+                    <Input
+                      placeholder="Quiz Title"
+                      value={quizTitle}
+                      onChange={(e) => setQuizTitle(e.target.value)}
+                      data-testid="input-quiz-title"
+                    />
+                  </div>
+                  <Button 
+                    onClick={handlePublish} 
+                    disabled={publishMutation.isPending}
+                    data-testid="button-publish"
+                  >
+                    {publishMutation.isPending ? "Publishing..." : "Publish Quiz"}
                   </Button>
                 </div>
               </CardHeader>
             </Card>
 
             {questions.map((question, index) => (
-              <Card key={question.id}>
+              <Card key={index}>
                 <CardHeader>
                   <div className="flex items-start justify-between gap-4">
                     <div className="flex-1">
-                      <div className="flex items-center gap-3 mb-2">
+                      <div className="flex items-center gap-3 mb-2 flex-wrap">
                         <Badge variant="secondary">Question {index + 1}</Badge>
                         <Badge variant="secondary">
                           <CheckCircle className="h-3 w-3 mr-1" />
@@ -217,16 +298,8 @@ export function AIQuizGenerator() {
                       <Button
                         variant="ghost"
                         size="icon"
-                        onClick={() => handleEdit(question.id)}
-                        data-testid={`button-edit-${question.id}`}
-                      >
-                        <Edit className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => handleDelete(question.id)}
-                        data-testid={`button-delete-${question.id}`}
+                        onClick={() => handleDelete(index)}
+                        data-testid={`button-delete-${index}`}
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>
@@ -254,22 +327,14 @@ export function AIQuizGenerator() {
                     ))}
                   </div>
 
-                  <Card className="bg-muted">
-                    <CardContent className="pt-4">
-                      <p className="text-sm font-medium mb-1">Explanation:</p>
-                      <p className="text-sm text-muted-foreground">{question.explanation}</p>
-                    </CardContent>
-                  </Card>
-
-                  <Button
-                    variant="outline"
-                    className="w-full"
-                    onClick={() => handleApprove(question.id)}
-                    data-testid={`button-approve-${question.id}`}
-                  >
-                    <CheckCircle className="mr-2 h-4 w-4" />
-                    Approve Question
-                  </Button>
+                  {question.explanation && (
+                    <Card className="bg-muted">
+                      <CardContent className="pt-4">
+                        <p className="text-sm font-medium mb-1">Explanation:</p>
+                        <p className="text-sm text-muted-foreground">{question.explanation}</p>
+                      </CardContent>
+                    </Card>
+                  )}
                 </CardContent>
               </Card>
             ))}
@@ -286,9 +351,10 @@ export function AIQuizGenerator() {
               <Button
                 className="flex-1"
                 onClick={handlePublish}
+                disabled={publishMutation.isPending}
                 data-testid="button-publish-final"
               >
-                Publish Quiz
+                {publishMutation.isPending ? "Publishing..." : "Publish Quiz"}
               </Button>
             </div>
           </div>

@@ -1,57 +1,98 @@
 import { useState, useEffect } from "react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { useLocation, useRoute } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
+import { Skeleton } from "@/components/ui/skeleton";
 import { CheckCircle, XCircle, Clock, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Quiz, Question } from "@shared/schema";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 
-//todo: remove mock functionality
-const mockQuiz = {
-  title: "Mathematics Basics",
-  questions: [
-    {
-      id: 1,
-      text: "What is 15 + 27?",
-      options: ["32", "42", "52", "62"],
-      correctAnswer: 1,
-      explanation: "15 + 27 = 42"
-    },
-    {
-      id: 2,
-      text: "What is the square root of 144?",
-      options: ["10", "11", "12", "13"],
-      correctAnswer: 2,
-      explanation: "√144 = 12"
-    },
-    {
-      id: 3,
-      text: "What is 8 × 7?",
-      options: ["54", "56", "58", "60"],
-      correctAnswer: 1,
-      explanation: "8 × 7 = 56"
-    }
-  ]
-};
+interface QuizWithQuestions extends Quiz {
+  questions: Question[];
+}
+
+interface SubmitResult {
+  result: {
+    score: number;
+    totalQuestions: number;
+    percentage: number;
+  };
+  questions: Question[];
+}
 
 export function QuizInterface() {
+  const [, params] = useRoute("/quiz/:id");
+  const [, setLocation] = useLocation();
+  const { toast } = useToast();
+  const quizId = params?.id;
+
   const [currentQuestion, setCurrentQuestion] = useState(0);
   const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null);
   const [showResult, setShowResult] = useState(false);
-  const [score, setScore] = useState(0);
   const [timeLeft, setTimeLeft] = useState(30);
   const [answers, setAnswers] = useState<number[]>([]);
+  const [startTime] = useState(Date.now());
+
+  const { data: quiz, isLoading } = useQuery<QuizWithQuestions>({
+    queryKey: ["/api/quizzes", quizId],
+    enabled: !!quizId,
+  });
+
+  const submitMutation = useMutation<SubmitResult, Error, { quizId: string; answers: number[]; timeTaken: number }>({
+    mutationFn: async ({ quizId, answers, timeTaken }) => {
+      const res = await apiRequest("POST", `/api/quizzes/${quizId}/submit`, { answers, timeTaken });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/user/stats"] });
+    },
+    onError: (error) => {
+      toast({
+        title: "Submission failed",
+        description: error.message,
+        variant: "destructive",
+      });
+    },
+  });
 
   useEffect(() => {
-    if (timeLeft > 0 && !showResult && selectedAnswer === null) {
+    if (quiz && quiz.questions[currentQuestion]) {
+      setTimeLeft(quiz.timePerQuestion);
+    }
+  }, [currentQuestion, quiz]);
+
+  useEffect(() => {
+    if (timeLeft > 0 && !showResult && selectedAnswer === null && quiz) {
       const timer = setTimeout(() => setTimeLeft(timeLeft - 1), 1000);
       return () => clearTimeout(timer);
     } else if (timeLeft === 0 && selectedAnswer === null) {
       handleNext();
     }
-  }, [timeLeft, showResult, selectedAnswer]);
+  }, [timeLeft, showResult, selectedAnswer, quiz]);
 
-  const question = mockQuiz.questions[currentQuestion];
-  const progress = ((currentQuestion + 1) / mockQuiz.questions.length) * 100;
+  if (isLoading || !quiz) {
+    return (
+      <div className="min-h-screen bg-background flex items-center justify-center p-4">
+        <Card className="w-full max-w-2xl">
+          <CardHeader>
+            <Skeleton className="h-8 w-3/4" />
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-3/4" />
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  const question = quiz.questions[currentQuestion];
+  const progress = ((currentQuestion + 1) / quiz.questions.length) * 100;
 
   const handleSelectAnswer = (index: number) => {
     if (selectedAnswer === null) {
@@ -59,31 +100,36 @@ export function QuizInterface() {
       const newAnswers = [...answers];
       newAnswers[currentQuestion] = index;
       setAnswers(newAnswers);
-      
-      if (index === question.correctAnswer) {
-        setScore(score + 1);
-      }
     }
   };
 
   const handleNext = () => {
-    if (currentQuestion < mockQuiz.questions.length - 1) {
+    if (currentQuestion < quiz.questions.length - 1) {
       setCurrentQuestion(currentQuestion + 1);
       setSelectedAnswer(null);
-      setTimeLeft(30);
     } else {
-      setShowResult(true);
+      const timeTaken = Math.floor((Date.now() - startTime) / 1000 / 60);
+      submitMutation.mutate(
+        { quizId: quiz.id, answers, timeTaken },
+        {
+          onSuccess: () => {
+            setShowResult(true);
+          }
+        }
+      );
     }
   };
 
   const getTimerColor = () => {
-    if (timeLeft > 20) return "text-success";
-    if (timeLeft > 10) return "text-warning";
+    const halfTime = quiz.timePerQuestion / 2;
+    const quarterTime = quiz.timePerQuestion / 4;
+    if (timeLeft > halfTime) return "text-success";
+    if (timeLeft > quarterTime) return "text-warning";
     return "text-destructive";
   };
 
-  if (showResult) {
-    const percentage = Math.round((score / mockQuiz.questions.length) * 100);
+  if (showResult && submitMutation.data) {
+    const { result, questions: questionsWithAnswers } = submitMutation.data;
     
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-4">
@@ -93,14 +139,14 @@ export function QuizInterface() {
           </CardHeader>
           <CardContent className="space-y-6">
             <div className="text-center">
-              <div className="text-6xl font-bold text-primary mb-2" data-testid="text-final-score">{percentage}%</div>
+              <div className="text-6xl font-bold text-primary mb-2" data-testid="text-final-score">{result.percentage}%</div>
               <p className="text-muted-foreground">
-                You got {score} out of {mockQuiz.questions.length} questions correct
+                You got {result.score} out of {result.totalQuestions} questions correct
               </p>
             </div>
 
             <div className="space-y-4">
-              {mockQuiz.questions.map((q, idx) => {
+              {questionsWithAnswers.map((q, idx) => {
                 const userAnswer = answers[idx];
                 const isCorrect = userAnswer === q.correctAnswer;
                 
@@ -126,7 +172,9 @@ export function QuizInterface() {
                               Correct answer: {q.options[q.correctAnswer]}
                             </p>
                           )}
-                          <p className="text-sm text-muted-foreground mt-2 italic">{q.explanation}</p>
+                          {q.explanation && (
+                            <p className="text-sm text-muted-foreground mt-2 italic">{q.explanation}</p>
+                          )}
                         </div>
                       </div>
                     </CardContent>
@@ -135,7 +183,7 @@ export function QuizInterface() {
               })}
             </div>
 
-            <Button className="w-full" data-testid="button-finish">
+            <Button className="w-full" onClick={() => setLocation("/dashboard")} data-testid="button-finish">
               Back to Dashboard
             </Button>
           </CardContent>
@@ -149,15 +197,15 @@ export function QuizInterface() {
       <div className="border-b bg-card">
         <div className="container mx-auto px-4 py-4">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-xl font-semibold">{mockQuiz.title}</h2>
+            <h2 className="text-xl font-semibold">{quiz.title}</h2>
             <div className={cn("flex items-center gap-2 text-2xl font-bold", getTimerColor())}>
-              <Clock className={cn("h-6 w-6", timeLeft < 10 && "animate-pulse")} />
+              <Clock className={cn("h-6 w-6", timeLeft < quiz.timePerQuestion / 4 && "animate-pulse")} />
               <span data-testid="text-timer">{timeLeft}s</span>
             </div>
           </div>
           <div className="space-y-2">
             <div className="flex justify-between text-sm text-muted-foreground">
-              <span>Question {currentQuestion + 1} of {mockQuiz.questions.length}</span>
+              <span>Question {currentQuestion + 1} of {quiz.questions.length}</span>
               <span>{Math.round(progress)}%</span>
             </div>
             <Progress value={progress} className="h-2" />
@@ -207,7 +255,7 @@ export function QuizInterface() {
               );
             })}
 
-            {selectedAnswer !== null && (
+            {selectedAnswer !== null && question.explanation && (
               <div className="pt-4">
                 <Card className="bg-muted">
                   <CardContent className="pt-4">
@@ -222,9 +270,12 @@ export function QuizInterface() {
               <Button 
                 className="w-full mt-4" 
                 onClick={handleNext}
+                disabled={submitMutation.isPending}
                 data-testid="button-next"
               >
-                {currentQuestion < mockQuiz.questions.length - 1 ? (
+                {submitMutation.isPending ? (
+                  "Submitting..."
+                ) : currentQuestion < quiz.questions.length - 1 ? (
                   <>Next Question <ChevronRight className="ml-2 h-4 w-4" /></>
                 ) : (
                   "View Results"

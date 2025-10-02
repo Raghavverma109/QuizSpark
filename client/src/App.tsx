@@ -4,6 +4,8 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/components/ThemeProvider";
+import { AuthProvider } from "@/hooks/use-auth";
+import { ProtectedRoute } from "@/lib/protected-route";
 import { LandingPage } from "@/components/LandingPage";
 import { AuthPage } from "@/components/AuthPage";
 import { StudentDashboard } from "@/components/StudentDashboard";
@@ -20,12 +22,12 @@ function Router() {
       <Route path="/" component={LandingPage} />
       <Route path="/login" component={() => <AuthPage type="login" />} />
       <Route path="/signup" component={() => <AuthPage type="signup" />} />
-      <Route path="/dashboard" component={StudentDashboard} />
-      <Route path="/quiz/:id" component={QuizInterface} />
-      <Route path="/leaderboard" component={Leaderboard} />
-      <Route path="/admin" component={AdminDashboard} />
-      <Route path="/admin/create" component={QuizCreator} />
-      <Route path="/admin/ai-generate" component={AIQuizGenerator} />
+      <ProtectedRoute path="/dashboard" component={StudentDashboard} />
+      <ProtectedRoute path="/quiz/:id" component={QuizInterface} />
+      <ProtectedRoute path="/leaderboard" component={Leaderboard} />
+      <ProtectedRoute path="/admin" component={AdminDashboard} />
+      <ProtectedRoute path="/admin/create" component={QuizCreator} />
+      <ProtectedRoute path="/admin/ai-generate" component={AIQuizGenerator} />
       <Route component={NotFound} />
     </Switch>
   );
@@ -34,12 +36,14 @@ function Router() {
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider>
-        <TooltipProvider>
-          <Toaster />
-          <Router />
-        </TooltipProvider>
-      </ThemeProvider>
+      <AuthProvider>
+        <ThemeProvider>
+          <TooltipProvider>
+            <Toaster />
+            <Router />
+          </TooltipProvider>
+        </ThemeProvider>
+      </AuthProvider>
     </QueryClientProvider>
   );
 }

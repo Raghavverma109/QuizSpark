@@ -1,0 +1,88 @@
+import passport from "passport";
+import { Strategy as LocalStrategy } from "passport-local";
+import { Express } from "express";
+import session from "express-session";
+import { storage } from "./storage";
+import { User as SelectUser } from "@shared/schema";
+import * as bcrypt from "bcrypt";
+
+declare global {
+  namespace Express {
+    interface User extends SelectUser {}
+  }
+}
+
+async function hashPassword(password: string) {
+  return await bcrypt.hash(password, 10);
+}
+
+async function comparePasswords(supplied: string, stored: string) {
+  return await bcrypt.compare(supplied, stored);
+}
+
+export function setupAuth(app: Express) {
+  const sessionSettings: session.SessionOptions = {
+    secret: process.env.SESSION_SECRET!,
+    resave: false,
+    saveUninitialized: false,
+    store: storage.sessionStore,
+    cookie: {
+      maxAge: 1000 * 60 * 60 * 24 * 7, // 1 week
+    }
+  };
+
+  app.set("trust proxy", 1);
+  app.use(session(sessionSettings));
+  app.use(passport.initialize());
+  app.use(passport.session());
+
+  passport.use(
+    new LocalStrategy({ usernameField: "email", passwordField: "password" }, async (email, password, done) => {
+      const user = await storage.getUserByEmail(email);
+      if (!user || !(await comparePasswords(password, user.password))) {
+        return done(null, false);
+      } else {
+        return done(null, user);
+      }
+    }),
+  );
+
+  passport.serializeUser((user, done) => done(null, user.id));
+  passport.deserializeUser(async (id: string, done) => {
+    const user = await storage.getUser(id);
+    done(null, user);
+  });
+
+  app.post("/api/register", async (req, res, next) => {
+    const existingUser = await storage.getUserByEmail(req.body.email);
+    if (existingUser) {
+      return res.status(400).send("Email already exists");
+    }
+
+    const user = await storage.createUser({
+      ...req.body,
+      password: await hashPassword(req.body.password),
+    });
+
+    req.login(user, (err) => {
+      if (err) return next(err);
+      res.status(201).json(user);
+    });
+  });
+
+  app.post("/api/login", passport.authenticate("local"), (req, res) => {
+    res.status(200).json(req.user);
+  });
+
+  app.post("/api/logout", (req, res, next) => {
+    req.logout((err) => {
+      if (err) return next(err);
+      res.sendStatus(200);
+    });
+  });
+
+  app.get("/api/user", (req, res) => {
+    if (!req.isAuthenticated()) return res.sendStatus(401);
+    res.json(req.user);
+  });
+}

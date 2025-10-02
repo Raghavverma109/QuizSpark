@@ -1,7 +1,13 @@
 import { type User, type InsertUser, type Quiz, type InsertQuiz, type Question, type InsertQuestion, type QuizResult, type InsertQuizResult } from "@shared/schema";
 import { randomUUID } from "crypto";
+import session from "express-session";
+import createMemoryStore from "memorystore";
+
+const MemoryStore = createMemoryStore(session);
 
 export interface IStorage {
+  sessionStore: session.Store;
+
   // User operations
   getUser(id: string): Promise<User | undefined>;
   getUserByEmail(email: string): Promise<User | undefined>;
@@ -27,12 +33,16 @@ export interface IStorage {
 }
 
 export class MemStorage implements IStorage {
+  sessionStore: session.Store;
   private users: Map<string, User>;
   private quizzes: Map<string, Quiz>;
   private questions: Map<string, Question>;
   private quizResults: Map<string, QuizResult>;
 
   constructor() {
+    this.sessionStore = new MemoryStore({
+      checkPeriod: 86400000,
+    });
     this.users = new Map();
     this.quizzes = new Map();
     this.questions = new Map();

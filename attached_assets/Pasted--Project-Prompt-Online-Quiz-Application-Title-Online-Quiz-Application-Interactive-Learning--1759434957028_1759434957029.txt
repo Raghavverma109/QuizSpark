@@ -1,0 +1,153 @@
+📝 Project Prompt: Online Quiz Application
+
+Title: Online Quiz Application – Interactive Learning & Testing Platform
+
+🎯 Problem Statement
+
+Students and educators lack lightweight, interactive, and intelligent quiz tools for practice, learning, and testing. Existing solutions are either too rigid or lack real-time feedback and smart question generation.
+
+🚀 Project Overview
+
+This project is a full-stack web application where:
+
+Students can attempt quizzes with timers, instant scoring, and feedback.
+
+Educators/Admins can create quizzes manually or auto-generate them from a paragraph/topic using AI/NLP.
+
+The system makes learning engaging with gamification, analytics, and adaptive difficulty.
+
+🔑 Core Features (MVP)
+
+User Authentication & Roles
+
+Student login/signup
+
+Admin/Educator login with extra privileges
+
+Quiz Management
+
+MCQ-based quizzes with multiple categories (Math, Science, History, etc.)
+
+Difficulty levels (Easy, Medium, Hard)
+
+Timer per question / per quiz
+
+Randomized questions & options to avoid cheating
+
+Scoring & Feedback
+
+Instant scoring after submission
+
+Correct/incorrect answer highlighting
+
+Detailed explanations for answers (if provided by admin)
+
+🌟 Advanced Features
+
+AI-Powered Question Generator
+
+Admin can input a paragraph or topic → system generates MCQs automatically
+
+Uses OpenAI GPT API (or HuggingFace/NLP) to create meaningful questions + options
+
+Admin can approve/edit generated questions before publishing
+
+Gamification & Leaderboard
+
+Daily/weekly/all-time leaderboards
+
+Achievements/Badges for milestones (“Quiz Master”, “Fast Solver”)
+
+Review & Analysis
+
+Students can review past quizzes with explanations
+
+Personal analytics (performance trends, weak areas)
+
+Educator dashboard for class-wide analytics, question difficulty insights
+
+Adaptive Quizzing (Smart Mode)
+
+Quiz difficulty adapts to student’s performance
+
+Faster correct answers → harder next question
+
+Wrong answers → easier or hint-based question
+
+Custom Quiz Builder (Educator Tool)
+
+Create quizzes manually
+
+Bulk upload questions via CSV/Excel
+
+Support for multimedia questions (images, videos, audio clips)
+
+Discussion Forum (Optional)
+
+Students can discuss tricky questions
+
+Educators can clarify doubts under each quiz
+
+Timed Challenges / Live Quiz
+
+“30 sec per question” mode
+
+Real-time multiplayer quiz (via Socket.io)
+
+🛠️ Technology Stack
+
+Frontend: ReactJS (Tailwind/Bootstrap), React Router, Chart.js/Recharts
+
+Backend: Node.js + Express
+
+Database: MongoDB + Mongoose
+
+Authentication: JWT + bcrypt
+
+AI/NLP (for auto-generation):
+
+OpenAI GPT API (preferred)
+
+OR spaCy/NLTK/HuggingFace Transformers (if no API)
+
+Extra:
+
+Socket.io (for live quizzes)
+
+Cloudinary/S3 (for media storage)
+
+PWA setup / React Native for mobile support
+
+📊 Example User Flow
+
+Admin:
+
+Login → Create Quiz
+
+Enter paragraph “Photosynthesis…” → Auto-generate 5 MCQs
+
+Edit/approve → Publish quiz
+
+Student:
+
+Login → Select quiz → Start timer
+
+Answer randomized MCQs
+
+Submit → Instant score + explanations
+
+View performance graph in dashboard
+
+Compete in leaderboard & earn badges
+
+📂 Database Schema (High-Level)
+
+Users → { name, email, role, passwordHash, stats }
+
+Quizzes → { title, category, difficulty, questions[] }
+
+Questions → { text, options[], correctAnswer, explanation }
+
+Results → { userId, quizId, score, timeTaken }
+
+Leaderboards → { userId, score, rank }
